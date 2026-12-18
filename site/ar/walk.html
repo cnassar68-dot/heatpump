@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Walk distance</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="home walk">
+  <a class="btn back" href="index.html">← Back</a>
+  <h1>Walk distance</h1>
+  <p>Press Start and walk. The phone's GPS adds up the distance. Works best outdoors with a clear sky; each GPS reading can be a few metres off, so short walks under about 20 m are rough.</p>
+
+  <div class="big">
+    <span class="lbl">Walked</span>
+    <b id="total">0 m</b>
+    <span class="small" id="straight">Straight line from start: –</span>
+  </div>
+
+  <div class="stats">
+    <div><span class="lbl">Time</span><b id="time">0:00</b></div>
+    <div><span class="lbl">GPS accuracy</span><b id="acc">–</b></div>
+    <div><span class="lbl">Points</span><b id="pts">0</b></div>
+  </div>
+
+  <div class="row left">
+    <button type="button" id="start" class="primary">Start</button>
+    <button type="button" id="reset">Reset</button>
+    <button type="button" id="copy">Copy result</button>
+  </div>
+  <p class="small" id="msg">Keep this page open and the screen on while walking.</p>
+</main>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  let watch = null, last = null, first = null, total = 0, points = 0, t0 = 0, timer = 0, lastAcc = null;
+
+  // Great-circle distance in metres between two lat/lon points.
+  const hav = (a, b) => {
+    const R = 6371000, r = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  };
+  const fmt = m => m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m';
+
+  function onPos(p) {
+    const c = p.coords;
+    lastAcc = c.accuracy;
+    $('acc').textContent = '±' + Math.round(c.accuracy) + ' m';
+    if (c.accuracy > 30) { $('msg').textContent = 'Waiting for a better GPS fix…'; return; }
+    const pt = { lat: c.latitude, lon: c.longitude, acc: c.accuracy };
+    if (!first) { first = last = pt; points = 1; $('msg').textContent = 'Tracking. Walk!'; }
+    else {
+      const d = hav(last, pt);
+      // Ignore jitter: only count a move bigger than the GPS uncertainty.
+      if (d > Math.max(3, (last.acc + pt.acc) / 2)) { total += d; last = pt; points++; }
+    }
+    $('total').textContent = fmt(total);
+    $('pts').textContent = points;
+    $('straight').textContent = 'Straight line from start: ' + fmt(hav(first, last));
+  }
+
+  function onErr(e) {
+    $('msg').textContent = e.code === 1
+      ? 'Location permission was refused. Allow location for this site in Chrome settings.'
+      : 'Location error: ' + e.message;
+  }
+
+  const tick = () => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    $('time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  $('start').addEventListener('click', () => {
+    if (watch !== null) {
+      navigator.geolocation.clearWatch(watch); watch = null; clearInterval(timer);
+      $('start').textContent = 'Continue';
+      $('msg').textContent = 'Paused.';
+      return;
+    }
+    if (!navigator.geolocation) { $('msg').textContent = 'This browser has no GPS access.'; return; }
+    if (!t0) t0 = Date.now();
+    timer = setInterval(tick, 1000);
+    watch = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    $('start').textContent = 'Pause';
+    $('msg').textContent = 'Getting a GPS fix…';
+  });
+
+  $('reset').addEventListener('click', () => {
+    if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; }
+    clearInterval(timer);
+    last = first = null; total = 0; points = 0; t0 = 0;
+    $('total').textContent = '0 m'; $('pts').textContent = '0'; $('time').textContent = '0:00';
+    $('acc').textContent = '–'; $('straight').textContent = 'Straight line from start: –';
+    $('start').textContent = 'Start';
+    $('msg').textContent = 'Keep this page open and the screen on while walking.';
+  });
+
+  $('copy').addEventListener('click', async () => {
+    const text = `Walked ${fmt(total)} in ${$('time').textContent}` + (first ? ` (straight line ${fmt(hav(first, last))})` : '');
+    try { await navigator.clipboard.writeText(text); $('msg').textContent = 'Copied: ' + text; }
+    catch (_) { $('msg').textContent = text; }
+  });
+}
+</script>
+</body>
+</html>

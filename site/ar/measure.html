@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Measure</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="ar">
+<video id="cam" playsinline muted autoplay></video>
+<div class="cross" aria-hidden="true"></div>
+
+<div class="bar top">
+  <a class="btn" href="index.html">← Back</a>
+  <span class="status" id="hint">Aim at where the object meets the floor</span>
+</div>
+
+<div class="readout">
+  <div><span class="lbl">Distance</span><b id="dist">–</b></div>
+  <div id="hbox" hidden><span class="lbl">Height</span><b id="height">–</b></div>
+  <div class="small" id="angle"></div>
+</div>
+
+<div class="bar bottom">
+  <button type="button" id="base" class="primary">Mark bottom</button>
+  <button type="button" id="reset">Reset</button>
+  <button type="button" id="setup">Phone height</button>
+</div>
+
+<div class="overlay" id="start">
+  <h1>Measure</h1>
+  <p>Stand on flat ground and hold the phone the way you will while measuring. How high is the phone's camera above the floor?</p>
+  <label class="field">Camera height in cm
+    <input id="h" type="number" inputmode="decimal" min="20" max="300" step="1" value="140">
+  </label>
+  <p class="small">Tip: about 10 to 15 cm below your eye height. Hold the phone at this height for every measurement.</p>
+  <button type="button" id="go" style="background:var(--accent);color:#fff">Start</button>
+  <p id="err"></p>
+</div>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const video = $('cam'), hInput = $('h');
+  try { const s = localStorage.getItem('ar-cam-h'); if (s) hInput.value = s; } catch (_) {}
+
+  let camH = 1.4;          // metres
+  let depression = null;   // degrees the camera points below horizontal
+  let baseDist = null;     // locked horizontal distance, metres
+  let gotSensor = false;
+
+  const fmt = m => m >= 10 ? m.toFixed(1) + ' m' : m >= 1 ? m.toFixed(2) + ' m' : Math.round(m * 100) + ' cm';
+
+  // W3C device orientation: the screen's normal has vertical part cos(beta)·cos(gamma).
+  // The back camera looks the other way, so it points below horizontal by asin(cosβ·cosγ).
+  addEventListener('deviceorientation', e => {
+    if (e.beta === null) return;
+    gotSensor = true;
+    const r = Math.PI / 180;
+    const up = Math.cos(e.beta * r) * Math.cos(e.gamma * r);
+    depression = Math.asin(Math.max(-1, Math.min(1, up))) / r;
+    draw();
+  });
+
+  function draw() {
+    if (depression === null) return;
+    $('angle').textContent = depression >= 0
+      ? `Pointing ${depression.toFixed(1)}° down` : `Pointing ${(-depression).toFixed(1)}° up`;
+    const r = Math.PI / 180;
+    if (baseDist === null) {
+      if (depression > 1) {
+        const d = camH / Math.tan(depression * r);
+        $('dist').textContent = d > 50 ? 'too far' : fmt(d);
+      } else {
+        $('dist').textContent = 'aim lower';
+      }
+    } else {
+      // Height of the point under the crosshair, at the locked distance.
+      const top = camH - baseDist * Math.tan(depression * r);
+      $('height').textContent = top < 0 ? '–' : fmt(top);
+    }
+  }
+
+  $('go').addEventListener('click', async () => {
+    const v = parseFloat(hInput.value);
+    if (!(v >= 20 && v <= 300)) { $('err').textContent = 'Enter a height between 20 and 300 cm.'; return; }
+    camH = v / 100;
+    try { localStorage.setItem('ar-cam-h', String(v)); } catch (_) {}
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+        await DeviceOrientationEvent.requestPermission();
+      }
+    } catch (_) {}
+    try {
+      if (!video.srcObject) {
+        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        await video.play();
+      }
+      $('start').hidden = true;
+      setTimeout(() => { if (!gotSensor) $('hint').textContent = 'No tilt sensor found: this phone cannot measure this way'; }, 3000);
+    } catch (e) {
+      $('err').textContent = 'The camera could not start: ' + (e && e.message ? e.message : e) + '. Allow camera access for this site in Chrome settings.';
+    }
+  });
+
+  $('base').addEventListener('click', () => {
+    if (baseDist === null) {
+      if (depression === null || depression <= 1) return;
+      baseDist = camH / Math.tan(depression * Math.PI / 180);
+      $('dist').textContent = fmt(baseDist);
+      $('hbox').hidden = false;
+      $('base').textContent = 'Measure again';
+      $('hint').textContent = 'Now aim at the top of the object to read its height';
+    } else {
+      reset();
+    }
+  });
+
+  function reset() {
+    baseDist = null;
+    $('hbox').hidden = true;
+    $('base').textContent = 'Mark bottom';
+    $('hint').textContent = 'Aim at where the object meets the floor';
+    draw();
+  }
+  $('reset').addEventListener('click', reset);
+  $('setup').addEventListener('click', () => { $('start').hidden = false; $('go').textContent = 'Save'; });
+}
+</script>
+</body>
+</html>

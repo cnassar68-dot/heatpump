@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo compare</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="home compare">
+  <a class="btn back" href="index.html">← Back</a>
+  <h1>Photo compare</h1>
+  <p>Works on any phone or computer. Take a photo with something of known size beside what you want to measure, at the same distance from the camera. Mark both, and the app scales one from the other.</p>
+
+  <div class="row left">
+    <label class="btn primary-btn">Take or choose photo
+      <input id="file" type="file" accept="image/*" capture="environment" hidden>
+    </label>
+  </div>
+
+  <div class="ref">
+    <label class="field-inline">Known object
+      <select id="preset">
+        <option value="29.7">A4 paper, long side (29.7 cm)</option>
+        <option value="21">A4 paper, short side (21 cm)</option>
+        <option value="8.56">Bank card, long side (8.56 cm)</option>
+        <option value="200">Standard door, height (about 200 cm)</option>
+        <option value="15">Ruler (15 cm)</option>
+        <option value="custom">Other, type the size</option>
+      </select>
+    </label>
+    <label class="field-inline" id="custom-box" hidden>Size in cm
+      <input id="custom" type="number" inputmode="decimal" min="0.1" step="0.1" value="10">
+    </label>
+  </div>
+
+  <p class="status" id="step">Load a photo to start.</p>
+  <div class="stage"><canvas id="cv" width="10" height="10" aria-label="Photo with measuring marks"></canvas></div>
+
+  <div class="big" id="result-box" hidden>
+    <span class="lbl">Estimated size</span>
+    <b id="result">–</b>
+  </div>
+  <div class="row left">
+    <button type="button" id="undo">Undo mark</button>
+    <button type="button" id="restart">Start over</button>
+  </div>
+  <p class="small">Tip: tap near a mark and drag to fine-tune it. Both objects must be about the same distance from the camera, and the photo taken straight on, for a good estimate.</p>
+</main>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let img = null, pts = [], drag = -1;
+  const steps = [
+    'Tap one end of the known object',
+    'Tap the other end of the known object',
+    'Tap one end of what you want to measure',
+    'Tap its other end',
+    'Done. Drag any mark to adjust.'
+  ];
+
+  const refCm = () => {
+    const v = $('preset').value;
+    return v === 'custom' ? parseFloat($('custom').value) || 0 : parseFloat(v);
+  };
+  const len = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const fmt = cm => cm >= 100 ? (cm / 100).toFixed(2) + ' m' : cm.toFixed(1) + ' cm';
+
+  function draw() {
+    if (!img) return;
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    const w = Math.max(2, cv.width / 250), r = Math.max(6, cv.width / 90);
+    const pair = (a, b, col) => {
+      if (a && b) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+      [a, b].forEach(p => { if (!p) return; ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = w / 1.5; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill(); ctx.stroke(); });
+    };
+    pair(pts[0], pts[1], '#2ad1b4');
+    pair(pts[2], pts[3], '#ff5a4e');
+    $('step').textContent = steps[pts.length];
+    const done = pts.length === 4 && len(pts[0], pts[1]) > 0;
+    $('result-box').hidden = !done;
+    if (done) $('result').textContent = fmt(len(pts[2], pts[3]) / len(pts[0], pts[1]) * refCm());
+  }
+
+  $('file').addEventListener('change', () => {
+    const f = $('file').files[0];
+    if (!f) return;
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(im.width, im.height));
+      cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+      img = im; pts = []; draw();
+      URL.revokeObjectURL(im.src);
+    };
+    im.src = URL.createObjectURL(f);
+  });
+
+  const toCanvas = e => {
+    const r = cv.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height };
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (!img) return;
+    const p = toCanvas(e), grab = 30 * cv.width / cv.getBoundingClientRect().width;
+    drag = pts.findIndex(q => len(p, q) < grab);
+    if (drag < 0 && pts.length < 4) { pts.push(p); drag = pts.length - 1; }
+    cv.setPointerCapture(e.pointerId);
+    draw();
+  });
+  cv.addEventListener('pointermove', e => { if (drag >= 0) { pts[drag] = toCanvas(e); draw(); } });
+  cv.addEventListener('pointerup', () => { drag = -1; });
+
+  $('undo').addEventListener('click', () => { pts.pop(); draw(); });
+  $('restart').addEventListener('click', () => { pts = []; draw(); });
+  $('preset').addEventListener('change', () => { $('custom-box').hidden = $('preset').value !== 'custom'; draw(); });
+  $('custom').addEventListener('input', draw);
+}
+</script>
+</body>
+</html>
